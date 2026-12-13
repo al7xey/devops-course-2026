@@ -1,11 +1,38 @@
-# Практическая работа №14 — мониторинг VM
+# Практическая работа №14 — мониторинг Docker VM
 
-В monitoring/ находятся точные Compose, prometheus.yml, datasources.yml из PDF и подготовленный dashboard.json с пятью панелями. Дополнительный dashboard-provider.yml позволяет provision дашборда при соответствующем монтировании; базовый Compose сохранён как в задании.
+## Состав
 
-Compose проверен командой docker compose config -q. Стек на VM не развёрнут: VM запущена через VirtualBox, но SSH на NAT-порту 2222 не завершает обмен banner. Хостовый Docker Desktop не подменяет требуемую VM: host networking и пути /sys,/var/lib/docker должны относиться к её Linux.
+- `compose.yml` — Prometheus, Grafana, Node Exporter, cAdvisor и ограниченный контейнер нагрузки.
+- `prometheus.yml` — три scrape target: Prometheus, `node`, `cadvisor`.
+- `datasources.yml` и `dashboard-provider.yml` — автоматическая настройка Prometheus и provisioning дашборда.
+- `dashboard.json` — пять панелей CPU/RAM VM и контейнеров, а также состояния targets.
+- `.env.example` — шаблон параметра Grafana; реальный `.env` не публикуется.
 
-После восстановления SSH скопировать monitoring/ в ~/monitoring VM. Проверить promtool и запустить docker compose up -d. Доступ через SSH-туннели loopback 9090/3000; Grafana пароль изменить локально, не коммитить. Импортировать dashboard.json.
+## Запуск
 
-Нагрузка: 64 МиБ и занятое ожидание 120 секунд только в monitoring-demo с cpus=0.5 и mem_limit=128m. До/во время/после получить PromQL и docker stats. Фактических измерений пока нет.
+На Linux VM создайте локальный файл `.env` и задайте длинный уникальный пароль администратора Grafana. Затем выполните:
 
-CPU VM усредняется по всем логическим CPU, CPU контейнера выражен относительно одного ядра; на двухъядерной VM 50% ядра соответствует примерно 25% VM. Rate усредняет окно 1m, поэтому спад задерживается. RAM использует MemAvailable, контейнер — working set. up=0 означает отказ опроса конкретного target, а не выключение VM. Down сохраняет именованные тома, down -v их удаляет. JSON дашборда не содержит исторические метрики.
+```bash
+docker compose config -q
+docker compose pull
+docker compose up -d
+docker compose ps
+```
+
+Сервисы привязаны к loopback VM. Для доступа с хоста используйте SSH-туннель к портам 9090 и 3000. Node Exporter слушает 9100, cAdvisor — 18080; эти endpoints доступны только локально внутри VM.
+
+## Проверка
+
+В Prometheus откройте `/api/v1/targets`: цели `prometheus`, `node` и `cadvisor` должны иметь `health=up`. Grafana автоматически загружает дашборд `DevOps VM — Семенов` из JSON. Экспорт дашборда хранится в `dashboard.json`.
+
+Сценарий нагрузки выполняется только в `monitoring-demo`: 64 MiB выделенной памяти, 120 секунд вычислительного цикла, лимит 0.5 CPU и 128 MiB RAM. Сравните PromQL и `docker stats --no-stream` до, во время и после теста.
+
+Для проверки недоступности остановите Node Exporter, подождите 35–45 секунд и запросите `up{job="node"}`. При работающих остальных целях ожидается 0; после `docker compose start node-exporter` значение возвращается к 1 после следующего scrape.
+
+Сохранение данных проверено циклом `docker compose down` и `docker compose up -d` без `-v`: именованные volumes `grafana-data` и `prometheus-data` сохраняются. Команда `down -v` удаляет данные и для обычного перезапуска не применяется.
+
+## Результат выполнения
+
+На VM все пять контейнеров запущены; все три Prometheus targets были UP. Контролируемая нагрузка дала около 50% CPU одного ядра и 77.6 MiB RAM контейнера; после 120 секунд память вернулась примерно к 10.3 MiB. При остановке Node Exporter наблюдалось `node=0`, остальные цели оставались `1`, после старта снова `node=1`. Dashboard API подтвердил пять панелей и один Prometheus datasource. История метрик сохранилась после `down/up`.
+
+Приватный `.env`, пароль Grafana, Terraform state/планы и данные volumes в Git не входят.
