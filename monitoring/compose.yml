@@ -50,7 +50,8 @@ services:
     command:
       - --listen_ip=127.0.0.1
       - --port=18080
-      - --housekeeping_interval=10s
+      - --housekeeping_interval=30s
+      - --disable_metrics=disk,diskIO,percpu,network,tcp,udp,process,sched,hugetlb,referenced_memory,resctrl,oom_event
       - --allow_dynamic_housekeeping=false
     volumes:
       - /:/rootfs:ro
